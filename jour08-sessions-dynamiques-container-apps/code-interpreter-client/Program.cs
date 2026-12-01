@@ -48,10 +48,12 @@ HttpResponseMessage response;
 switch (command)
 {
     case "exec":
-        // Exécution synchrone de code Python fourni "en ligne"
+        // Exécution synchrone de code Python fourni "en ligne".
+        // 1re version avec une enveloppe { "properties": { ... } } -> 400 SessionPropertiesMissing
+        // ("The required properties 'code' were not provided") : avec cette version d'API, les champs sont au 1er niveau.
         response = await http.PostAsJsonAsync(Url("executions", DataApiVersion), new
         {
-            properties = new { codeInputType = "inline", executionType = "synchronous", code = Arg(2) }
+            codeInputType = "inline", executionType = "synchronous", code = Arg(2)
         });
         break;
 

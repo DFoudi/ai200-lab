@@ -72,3 +72,40 @@ dotnet run --project jour08-sessions-dynamiques-container-apps/session-client --
 dotnet run --project jour08-sessions-dynamiques-container-apps/session-client -- lire bob    # ["Note de Bob"]
 dotnet run --project jour08-sessions-dynamiques-container-apps/session-client -- stop bob    # "Session bob ... stopped."
 dotnet run --project jour08-sessions-dynamiques-container-apps/session-client -- lire bob    # nouveau conteneur, notes []
+
+# -----------------------------------------------------------------------------
+# 7. Ménage du 29/11 : alerte budget (18,13 € le 27/11, ~0,80 €/h)
+# -----------------------------------------------------------------------------
+#   Cause : un pool CustomContainer tourne sur des machines DÉDIÉES E16 (16 vCPU, 128 Gio) facturées
+#   en plan Dédié ; --ready-sessions 1 garde une instance allumée en permanence.
+#   Prix (API publique prices.azure.com, francecentral, EUR) : vCPU 0,052 €/h, mémoire 0,0045 €/Gio/h,
+#   gestion du plan Dédié 0,091 €/h ; session d'interpréteur de code 0,027 €/h (par session attribuée).
+#   Doc : https://learn.microsoft.com/fr-fr/azure/container-apps/billing
+$identityPrincipalId = az identity show --name id-ai200-jour08 --resource-group rg-ai200-jour08 --query principalId --output tsv
+$registryId = az acr show --name acrai200david --query id --output tsv
+az role assignment delete --assignee $identityPrincipalId --role AcrPull --scope $registryId
+az group delete --name rg-ai200-jour08 --yes --no-wait
+
+# -----------------------------------------------------------------------------
+# 8. Pool INTERPRÉTEUR DE CODE Python (pas d'image, pas d'environnement, pas de session prête)
+# -----------------------------------------------------------------------------
+az group create --name rg-ai200-jour08 --location francecentral --query properties.provisioningState
+az containerapp sessionpool create --name pool-python-jour08 --resource-group rg-ai200-jour08 --location francecentral --container-type PythonLTS --max-sessions 5 --cooldown-period 300 --network-status EgressDisabled --query properties.poolManagementEndpoint
+#   -> https://francecentral.dynamicsessions.io/subscriptions/<abonnement>/resourceGroups/rg-ai200-jour08/sessionPools/pool-python-jour08
+$poolId = az containerapp sessionpool show --name pool-python-jour08 --resource-group rg-ai200-jour08 --query id --output tsv
+$myId = az ad signed-in-user show --query id --output tsv
+az role assignment create --assignee-object-id $myId --assignee-principal-type User --role "Azure ContainerApps Session Executor" --scope $poolId --output none
+$env:CODE_POOL_ENDPOINT = az containerapp sessionpool show --name pool-python-jour08 --resource-group rg-ai200-jour08 --query properties.poolManagementEndpoint --output tsv
+# Exécution (1re tentative : 400 SessionPropertiesMissing -> champs JSON au 1er niveau, pas dans "properties")
+dotnet run --project jour08-sessions-dynamiques-container-apps/code-interpreter-client -- exec alice "import sys; print('Bonjour depuis', sys.version); print(6*7)"
+#   -> status Succeeded, stdout "Bonjour depuis 3.12.7 ... 42"
+# Fichiers : envoi dans /mnt/data, lecture + écriture par Python, liste
+dotnet run --project jour08-sessions-dynamiques-container-apps/code-interpreter-client -- envoyer alice jour08-sessions-dynamiques-container-apps/code-interpreter-client/donnees.csv
+dotnet run --project jour08-sessions-dynamiques-container-apps/code-interpreter-client -- exec alice "import csv; rows=list(csv.DictReader(open('/mnt/data/donnees.csv'))); print(rows); open('/mnt/data/total.txt','w').write(str(sum(float(r['cout']) for r in rows)))"
+dotnet run --project jour08-sessions-dynamiques-container-apps/code-interpreter-client -- fichiers alice   # donnees.csv + total.txt
+# Échec volontaire : HTTP 200 MAIS status "Failed" + ZeroDivisionError dans stderr -> lire le status, pas le code HTTP
+dotnet run --project jour08-sessions-dynamiques-container-apps/code-interpreter-client -- exec alice "print(1/0)"
+# Téléchargement d'un résultat, fin explicite de la session, suppression le soir même
+dotnet run --project jour08-sessions-dynamiques-container-apps/code-interpreter-client -- telecharger alice total.txt
+dotnet run --project jour08-sessions-dynamiques-container-apps/code-interpreter-client -- supprimer alice
+az group delete --name rg-ai200-jour08 --yes --no-wait
