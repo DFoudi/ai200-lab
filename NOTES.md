@@ -374,6 +374,65 @@ Module MS Learn : [Mettre à l'échelle des conteneurs dans Azure Container Apps
 
 ---
 
+## Jour 8 : exécuter du code généré par l'IA dans les sessions dynamiques Azure Container Apps
+
+Réalisé (parcours 2, module 4), sur 4 séances :
+- un pool de **conteneurs personnalisés** (`session-api`, API C#) qui tire son image avec une **identité managée affectée par l'utilisateur**, appelé par un client **C#** authentifié par **Microsoft Entra** : isolation entre `alice` et `bob`, expiration et arrêt de session ;
+- un pool **interpréteur de code Python** (équivalent C# de l'exercice MS Learn) : exécution de code, envoi et téléchargement de fichiers, échec volontaire, suppression de session.
+
+Commandes : [jour08-sessions-dynamiques-container-apps/commands.sh](jour08-sessions-dynamiques-container-apps/commands.sh)
+Module MS Learn : [Exécuter du code généré par l'IA en toute sécurité dans Azure Container Apps sessions dynamiques](https://learn.microsoft.com/fr-fr/training/modules/dynamic-sessions-azure-container-apps/)
+
+### Les 5 points clés pour l'examen
+
+1. **Session dynamique = bac à sable isolé (Hyper-V), attribué à la demande depuis un pool.**
+   - Cas d'usage : exécuter du code **non fiable** (généré par un LLM, envoyé par un utilisateur) sans risque pour l'application principale.
+   - Une session est retrouvée par son **`identifier`** (4 à 128 caractères). Même identifiant = même session (fichiers, état) ; identifiant différent = autre session.
+   - L'identifiant est **généré côté serveur** (GUID par utilisateur ou conversation) et traité comme sensible.
+
+2. **Deux types de pool.**
+
+   | | Interpréteur de code | Conteneur personnalisé |
+   |---|---|---|
+   | `--container-type` | `PythonLTS`, `NodeLTS`, `Shell` | `CustomContainer` |
+   | Image | fournie par Microsoft | la mienne (ACR, `--registry-identity`) |
+   | Environnement | non | **oui** (profils de charge de travail) |
+   | Facturation | par **heure de session attribuée** | **plan Dédié** : machines **E16** réservées (sessions actives + prêtes) |
+   | Pas de C# | le code exécuté est Python/JS/shell | C# possible (mon image) |
+
+3. **Configuration d'un pool sécurisé.**
+   - `--max-sessions` : sessions **simultanées** (pas le nombre d'utilisateurs inscrits).
+   - `--ready-sessions` (conteneur personnalisé) : sessions préchauffées → moins d'attente, mais **coût permanent**.
+   - `--cooldown-period` (300 à 3600 s) : session **détruite** après ce délai sans requête ; chaque requête relance le compteur.
+   - `--network-status EgressDisabled` (défaut) : le code ne peut ni envoyer de données dehors ni télécharger un programme.
+
+4. **Authentification et autorisation.**
+   - Chaque appel porte un **jeton Microsoft Entra** pour l'audience **`https://dynamicsessions.io`** (navigateur sans jeton → `403 Unauthenticated`).
+   - L'appelant (le **back-end**, jamais l'utilisateur final) a le rôle **Azure ContainerApps Session Executor** sur le pool. Propriétaire ≠ droit d'exécuter.
+   - Tirer l'image : rôle **AcrPull** à l'identité du pool sur l'ACR (`--registry-identity <id>` ajoute déjà l'identité au pool).
+
+5. **Cycle de vie et échecs.**
+   - Une session n'est **pas un stockage durable** : elle peut disparaître, et le même identifiant donne alors une **session neuve et vide**, sans erreur.
+   - **HTTP 200 ≠ succès** : `print(1/0)` renvoie 200 avec `"status":"Failed"` et `ZeroDivisionError` dans `stderr` → lire le **statut d'exécution**.
+   - 429 (pas de session disponible) = erreur **transitoire** : relancer une **lecture**, jamais du code qui écrit ailleurs.
+   - Fin explicite : `stopSession` (conteneur personnalisé) ou `DELETE /session` (→ 204).
+   - Fichiers de l'interpréteur dans **`/mnt/data`** ; valider le nom avant d'écrire en local (traversée de répertoire).
+
+### Pièges rencontrés
+
+- `--mi-user-assigned` **et** `--registry-identity` avec la même identité → `duplicate JSON property names`.
+- `role assignment create --query roleDefinitionName` → vide (champ absent) : vérifier avec `role assignment list`.
+- API d'exécution en préversion : champs JSON **au 1er niveau** (pas dans `properties`) → sinon `400 SessionPropertiesMissing`.
+- Variable PowerShell vide dans un nouveau terminal (`$registryId`) → `--scope: expected one argument`.
+
+### Coûts
+
+- **Dépassement de budget : 18,13 € au 27/11** (budget de 15 €), à cause du pool **conteneur personnalisé** gardé 3 jours avec `--ready-sessions 1` : machine **E16** dédiée allumée en permanence (~0,80 €/h).
+- Prix vérifiés (francecentral) : session d'interpréteur de code 0,027 €/h ; plan Dédié : vCPU 0,052 €/h, mémoire 0,0045 €/Gio/h, gestion 0,091 €/h.
+- **Leçon : vérifier le tarif AVANT de créer, et tout supprimer le soir même.** Un budget Azure **alerte**, il ne **bloque** pas.
+
+---
+
 ## À faire en fin de parcours (révision examen)
 
 - [ ] **Lab bonus, environ 20 min : déclencheur de mise à jour d'image de base (ACR Tasks).** Créer sa propre image de base dans l'ACR, la modifier, et vérifier que la tâche se relance toute seule (`az acr task list-runs` → TRIGGER = Image Update). Tutoriel : [Automatiser les builds d'images conteneur quand une image de base est mise à jour](https://learn.microsoft.com/fr-fr/azure/container-registry/container-registry-tutorial-base-image-update)
