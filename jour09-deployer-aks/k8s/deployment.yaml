@@ -1,0 +1,44 @@
+# Deployment = la CONSIGNE : "je veux 2 pods de l'image inference-api:ddd".
+# Kubernetes la fait respecter en permanence (un pod qui plante est recréé).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference-api
+  labels:
+    app: inference-api
+spec:
+  replicas: 2                          # 2 pods qui travaillent EN MÊME TEMPS (répartition des requêtes)
+  selector:
+    matchLabels:
+      app: inference-api               # le Deployment gère les pods qui portent cette étiquette
+  template:                            # MODÈLE de chaque pod
+    metadata:
+      labels:
+        app: inference-api             # étiquette posée sur chaque pod (= selector du Deployment ET du Service)
+    spec:
+      containers:
+        - name: api
+          image: acrai200david.azurecr.io/inference-api:ddd   # tag UNIQUE (jamais latest)
+          ports:
+            - containerPort: 8080      # port d'écoute de l'API (ASPNETCORE_HTTP_PORTS du Dockerfile)
+          env:
+            - name: APP_VERSION        # valeur NON sensible ; un secret passerait par secretKeyRef
+              value: "v1"
+          resources:
+            requests:                  # MINIMUM réservé : sert à PLACER le pod sur un nœud (sinon Pending)
+              cpu: "100m"              # 0,1 vCPU
+              memory: "128Mi"
+            limits:                    # PLAFOND : au-delà de la mémoire -> OOMKilled puis redémarrage
+              cpu: "500m"
+              memory: "256Mi"
+          livenessProbe:               # "es-tu vivant ?" -> sinon Kubernetes REDÉMARRE le conteneur
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:              # "es-tu prêt ?" -> sinon le Service n'envoie PAS de trafic (pas de redémarrage)
+            httpGet:
+              path: /ready             # renvoie 503 pendant les 10 s de "chargement du modèle"
+              port: 8080
+            periodSeconds: 5

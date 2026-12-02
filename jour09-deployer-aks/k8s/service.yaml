@@ -1,0 +1,13 @@
+# Service = ADRESSE FIXE devant les pods, qui répartit les requêtes entre eux.
+apiVersion: v1
+kind: Service
+metadata:
+  name: inference-api-service
+spec:
+  type: LoadBalancer        # IP publique Azure (Internet) ; ClusterIP = interne au cluster seulement
+  selector:
+    app: inference-api      # DOIT correspondre aux labels des pods, sinon "Endpoints: <none>"
+  ports:
+    - protocol: TCP
+      port: 80              # port appelé par le client : http://<EXTERNAL-IP>/
+      targetPort: 8080      # port du conteneur (= containerPort) ; faux port = "Connection refused" (jour 6)
