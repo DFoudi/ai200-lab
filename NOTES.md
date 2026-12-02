@@ -433,6 +433,68 @@ Module MS Learn : [Exécuter du code généré par l'IA en toute sécurité dans
 
 ---
 
+## Jour 9 : déployer des applications sur Azure Kubernetes Service (AKS)
+
+Réalisé (parcours 3, module 1) :
+- une API d'inférence **C#** factice (`/health`, `/ready`, `POST /predict`) construite dans l'ACR ;
+- des manifestes **Deployment** (2 réplicas, sondes, `requests`/`limits`) et **Service LoadBalancer** ;
+- un cluster AKS **Free** à 1 nœud, le déploiement, un test avec un client **C#** (répartition entre les pods), la mise à l'échelle, la mise à jour progressive et le retour arrière ;
+- le nettoyage le soir même.
+
+Commandes : [jour09-deployer-aks/commands.sh](jour09-deployer-aks/commands.sh)
+Module MS Learn : [Déployer des applications sur Azure Kubernetes Service](https://learn.microsoft.com/fr-fr/training/modules/deploy-apps-azure-kubernetes-service/)
+
+### Les 5 points clés pour l'examen
+
+1. **Les objets de base.**
+   - **Nœud** = une machine virtuelle du cluster, qui héberge plusieurs pods.
+   - **Pod** = une instance qui tourne de l'application.
+   - **Deployment** = la **consigne** (« 2 pods de l'image X ») : un pod qui plante est **recréé automatiquement**.
+   - **Service** = une **adresse fixe** qui **répartit** les requêtes entre les pods ; les pods travaillent **en même temps** (pas « 1 actif + 1 de secours »).
+   - `az` crée le cluster ; `kubectl` déploie **dans** le cluster (`az aks get-credentials` fait le lien).
+
+2. **Le manifeste de Deployment.**
+   - Les **labels** relient tout : `selector.matchLabels` du Deployment = `labels` des pods = `selector` du Service.
+   - `requests` = minimum **réservé**, sert à **placer** le pod (sinon `Pending`) ; `limits` = plafond (mémoire dépassée → `OOMKilled`).
+   - Les secrets ne vont **jamais** dans le manifeste : `kubectl create secret` + `secretKeyRef`.
+   - Image avec un **tag unique** (`inference-api:ddd`).
+
+3. **Les types de Service.**
+
+   | Type | Accès | Usage |
+   |---|---|---|
+   | **ClusterIP** (défaut) | interne au cluster | API interne, cache, base |
+   | **NodePort** | `IP-du-nœud:30000+` | tests |
+   | **LoadBalancer** | IP publique Azure | API exposée |
+
+   - `port` = port appelé par le client ; `targetPort` = port du conteneur. `selector` faux → `Endpoints: <none>`.
+
+4. **Déployer et vérifier.**
+   - `kubectl apply -f <dossier>` puis `kubectl get deployments,pods,services`, `kubectl describe pod`, `kubectl logs`.
+   - `Running` mais `READY 0/1` = conteneur lancé, **sonde readiness** pas encore OK → pas de trafic.
+   - Pannes : **`ImagePullBackOff`** (image ou accès ACR), **`CrashLoopBackOff`** (l'app plante → `logs`), **`Pending`** (pas assez de CPU/mémoire pour les `requests`).
+   - `kubectl scale`, `kubectl set image/env` + `rollout status` (remplacement **un par un**, sans coupure), `rollout undo` (retour arrière). En production : modifier le **manifeste** puis `kubectl apply`.
+
+5. **AKS et Azure.**
+   - Niveau **Free** = plan de contrôle gratuit, **sans SLA** ; **Standard** = SLA 99,9 % (99,95 % multi-zones) sur le **plan de contrôle**, pas sur mes pods.
+   - Les **nœuds sont toujours payants** (machines virtuelles).
+   - `--attach-acr` = rôle **AcrPull** à l'**identité kubelet** sur l'ACR (à retirer au nettoyage).
+   - AKS crée un groupe **`MC_…`** (VM, disque, réseau, IP publique), supprimé avec le cluster ; Azure crée aussi **`NetworkWatcherRG`** (gratuit).
+
+### Pièges rencontrés
+
+- Fournisseur `Microsoft.ContainerService` **non enregistré** → `az provider register`.
+- `Standard_B2als_v2` : **quota de la famille = 0** → `az aks create` **bloqué 1 h** sur `CreatingAgentPools 0/1`, **sans erreur** dans le journal d'activité.
+- `Standard_B2s` : quota OK mais **taille non autorisée pour AKS** sur cet abonnement (`BadRequest` avec la liste des tailles).
+- Bonne taille = **dans la liste AKS ET avec quota** : `Standard_D2als_v7`. Vérifier avec `az vm list-usage` (limite renvoyée en **texte** → `to_number()`).
+- Groupe en cours de suppression = nom **non réutilisable** → `rg-ai200-jour09b`.
+
+### Coûts
+
+- Plan de contrôle Free : 0 € ; nœud `Standard_D2als_v7` : 0,086 €/h ; IP publique : quelques centimes. Séance ≈ **0,15 €**, tout supprimé le soir même.
+
+---
+
 ## À faire en fin de parcours (révision examen)
 
 - [ ] **Lab bonus, environ 20 min : déclencheur de mise à jour d'image de base (ACR Tasks).** Créer sa propre image de base dans l'ACR, la modifier, et vérifier que la tâche se relance toute seule (`az acr task list-runs` → TRIGGER = Image Update). Tutoriel : [Automatiser les builds d'images conteneur quand une image de base est mise à jour](https://learn.microsoft.com/fr-fr/azure/container-registry/container-registry-tutorial-base-image-update)
