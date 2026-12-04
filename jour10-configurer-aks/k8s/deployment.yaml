@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: config-api
+spec:
+  replicas: 1                  # 1 seul pod : le disque ReadWriteOnce n'est attaché qu'à un nœud
+  selector:
+    matchLabels:
+      app: config-api
+  template:
+    metadata:
+      labels:
+        app: config-api
+    spec:
+      securityContext:
+        fsGroup: 1654          # groupe de l'utilisateur non-root des images .NET ($APP_UID) : droit d'écrire sur le disque
+      containers:
+        - name: config-api
+          image: acrai200david.azurecr.io/config-api:dde
+          ports:
+            - containerPort: 8080
+          env:
+            # 1. ConfigMap -> variables d'environnement, clé par clé
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef:
+                  name: app-settings
+                  key: LOG_LEVEL
+            - name: MODEL_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: app-settings
+                  key: MODEL_NAME
+            # 3. Secret -> variable d'environnement (Secret créé par "kubectl create secret", jamais dans le dépôt)
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: API_KEY
+          volumeMounts:
+            # 2. ConfigMap -> fichier /app/config/settings.json (pas de subPath : sinon plus de mise à jour automatique)
+            - name: config-volume
+              mountPath: /app/config
+              readOnly: true
+            # Disque persistant -> /app/data (journal requests.log)
+            - name: data-volume
+              mountPath: /app/data
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: config-volume
+          configMap:
+            name: app-settings
+            items:
+              - key: settings.json   # seule cette clé devient un fichier
+                path: settings.json
+        - name: data-volume
+          persistentVolumeClaim:
+            claimName: data-pvc

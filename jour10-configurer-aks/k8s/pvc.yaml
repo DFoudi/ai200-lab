@@ -1,0 +1,13 @@
+# PersistentVolumeClaim : "je demande 1 Gio de disque" -> AKS crée un disque managé Azure (classe managed-csi)
+# Le disque survit à la suppression du pod (mais PAS à la suppression du PVC ni du cluster).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce            # un seul nœud à la fois (disque Azure) ; ReadWriteMany = Azure Files (azurefile-csi)
+  storageClassName: managed-csi
+  resources:
+    requests:
+      storage: 1Gi

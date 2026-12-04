@@ -1,0 +1,12 @@
+# ConfigMap : paramètres NON sensibles, sortis de l'image (équivalent d'un appsettings.json stocké dans le cluster)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-settings
+data:
+  # -> injectées en VARIABLES D'ENVIRONNEMENT (lues au démarrage du pod)
+  LOG_LEVEL: "Information"
+  MODEL_NAME: "sentiment-v1"
+  # -> monté comme FICHIER /app/config/settings.json (mis à jour automatiquement dans le pod)
+  settings.json: |
+    {"seuilConfiance": 0.7}
