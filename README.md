@@ -44,7 +44,7 @@ Chaque dossier contient un `commands.sh` : toutes les commandes du lab, dans l'o
 - **Identité managée plutôt que mots de passe** pour le pull d'images (pas d'utilisateur admin ACR).
 - **Tags d'image uniques** (ID de run ACR) pour les déploiements, tags stables réservés aux images de base.
 - **Tests avant publication** : l'image n'est poussée que si les tests passent.
-- **Maîtrise des coûts** : un groupe de ressources par lab, supprimé en fin de séance (attributions de rôles orphelines et Key Vault en suppression réversible compris).
+- **Maîtrise des coûts** : un groupe de ressources par lab, supprimé en fin de séance (attributions de rôles orphelines et Key Vault en suppression réversible compris), prix vérifiés avant chaque création, budget à seuils multiples et alerte d'anomalie. Retour d'expérience sur un dépassement réel : [**COUTS.md**](COUTS.md).
 
 ---
 
