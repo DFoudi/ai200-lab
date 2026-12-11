@@ -495,6 +495,60 @@ Module MS Learn : [Déployer des applications sur Azure Kubernetes Service](http
 
 ---
 
+## Jour 10 : configurer des applications sur AKS *(en cours)*
+
+Réalisé pour l'instant (parcours 3, module 2) :
+- une API **C#** qui lit sa configuration de 3 façons (variables d'environnement, fichier monté, secret) et écrit un journal sur un disque persistant ;
+- les manifestes **ConfigMap**, **PersistentVolumeClaim**, **Deployment** et **Service** ;
+- un client de test **C#**.
+
+À faire : le cluster, les tests sur AKS et le nettoyage le soir même.
+
+Code et manifestes : [jour10-configurer-aks](jour10-configurer-aks)
+Module MS Learn : [Configurer des applications sur Azure Kubernetes Service](https://learn.microsoft.com/fr-fr/training/modules/configure-apps-azure-kubernetes-service/)
+
+### Les 5 points clés pour l'examen
+
+1. **ConfigMap = paramètres NON sensibles, hors de l'image.**
+   - Paires clé-valeur dans `data`, **1 Mio maximum**.
+   - Même image en test et en production : seul le ConfigMap change.
+
+2. **Deux façons de donner un ConfigMap au pod.**
+
+   | Façon | Syntaxe | Si on modifie le ConfigMap |
+   |---|---|---|
+   | **Variables d'environnement** | `envFrom` + `configMapRef` (toutes les clés) ou `env` + `configMapKeyRef` (une clé) | **rien ne change** : lues au démarrage → `kubectl rollout restart` |
+   | **Fichier monté** | volume `configMap` + `volumeMounts` : **chaque clé = un fichier** | le fichier se met à jour **tout seul** (sauf avec `subPath`) |
+
+   - `immutable: true` : plus modifiable, il faut supprimer et recréer (gain de performance sur les grands clusters).
+   - Fichier JSON lu au démarrage → monter le ConfigMap **en fichier**.
+
+3. **Secret = valeurs sensibles (mot de passe, clé API, chaîne de connexion).**
+   - Création : `kubectl create secret generic app-secrets --from-literal=API_KEY=…` ; lecture : `env` + **`secretKeyRef`**.
+   - **base64 n'est pas du chiffrement** : ne **jamais** commiter un manifeste Secret avec une valeur.
+   - `kubectl describe secret` affiche les clés, **pas les valeurs**.
+   - Types : `Opaque` (générique), `kubernetes.io/dockerconfigjson` (registre), `kubernetes.io/tls` (certificat).
+   - En production : **Azure Key Vault** via le **pilote CSI du magasin de secrets** (montage en fichiers, rotation sans redémarrage, audit).
+
+4. **Stockage persistant : PV, PVC, StorageClass.**
+   - Le disque d'un conteneur est **éphémère** : perdu quand le pod est remplacé.
+   - **PersistentVolumeClaim (PVC)** = « je demande 1 Gio » ; AKS crée le **PersistentVolume (PV)**, un vrai disque Azure.
+   - Le disque **survit à la suppression du pod**, pas à celle du PVC ni du cluster.
+
+   | StorageClass | Stockage Azure | Mode d'accès | Usage |
+   |---|---|---|---|
+   | `managed-csi` (défaut) | Disque managé | **ReadWriteOnce** (un seul nœud) | un pod, base de données |
+   | `managed-csi-premium` | Disque SSD Premium | ReadWriteOnce | faible latence |
+   | `azurefile-csi` | Azure Files | **ReadWriteMany** (plusieurs nœuds) | fichiers partagés entre pods |
+   | `azurefile-csi-premium` | Azure Files Premium | ReadWriteMany | partagé, haute performance |
+
+5. **Dans le manifeste du Deployment.**
+   - `volumes` (au niveau du pod) déclare la source : `configMap`, `secret` ou `persistentVolumeClaim` ; `volumeMounts` (dans le conteneur) choisit le dossier.
+   - Image .NET non-root + disque Azure : **`securityContext.fsGroup`** pour avoir le droit d'écrire.
+   - Vérifier : `kubectl describe configmap|pvc`, `kubectl exec <pod> -- printenv`, `kubectl get pvc` (`Bound` = disque créé et attaché).
+
+---
+
 ## À faire en fin de parcours (révision examen)
 
 - [ ] **Lab bonus, environ 20 min : déclencheur de mise à jour d'image de base (ACR Tasks).** Créer sa propre image de base dans l'ACR, la modifier, et vérifier que la tâche se relance toute seule (`az acr task list-runs` → TRIGGER = Image Update). Tutoriel : [Automatiser les builds d'images conteneur quand une image de base est mise à jour](https://learn.microsoft.com/fr-fr/azure/container-registry/container-registry-tutorial-base-image-update)
