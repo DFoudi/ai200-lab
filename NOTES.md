@@ -495,16 +495,16 @@ Module MS Learn : [Déployer des applications sur Azure Kubernetes Service](http
 
 ---
 
-## Jour 10 : configurer des applications sur AKS *(en cours)*
+## Jour 10 : configurer des applications sur AKS
 
-Réalisé pour l'instant (parcours 3, module 2) :
+Réalisé (parcours 3, module 2) :
 - une API **C#** qui lit sa configuration de 3 façons (variables d'environnement, fichier monté, secret) et écrit un journal sur un disque persistant ;
-- les manifestes **ConfigMap**, **PersistentVolumeClaim**, **Deployment** et **Service** ;
-- un client de test **C#**.
+- les manifestes **ConfigMap**, **PersistentVolumeClaim**, **Deployment** et **Service** ; le Secret créé par `kubectl create secret` (valeur factice) ;
+- un client de test **C#** ;
+- sur AKS : modification du ConfigMap (le **fichier** change seul, la **variable** seulement après `rollout restart`), remplacement du pod (le **journal survit** sur le disque) ;
+- le nettoyage le soir même.
 
-À faire : le cluster, les tests sur AKS et le nettoyage le soir même.
-
-Code et manifestes : [jour10-configurer-aks](jour10-configurer-aks)
+Commandes : [jour10-configurer-aks/commands.sh](jour10-configurer-aks/commands.sh)
 Module MS Learn : [Configurer des applications sur Azure Kubernetes Service](https://learn.microsoft.com/fr-fr/training/modules/configure-apps-azure-kubernetes-service/)
 
 ### Les 5 points clés pour l'examen
@@ -546,6 +546,27 @@ Module MS Learn : [Configurer des applications sur Azure Kubernetes Service](htt
    - `volumes` (au niveau du pod) déclare la source : `configMap`, `secret` ou `persistentVolumeClaim` ; `volumeMounts` (dans le conteneur) choisit le dossier.
    - Image .NET non-root + disque Azure : **`securityContext.fsGroup`** pour avoir le droit d'écrire.
    - Vérifier : `kubectl describe configmap|pvc`, `kubectl exec <pod> -- printenv`, `kubectl get pvc` (`Bound` = disque créé et attaché).
+
+### Ce que le lab a montré
+
+| Action | Fichier monté | Variable d'environnement | Journal sur le disque |
+|---|---|---|---|
+| `kubectl apply` du ConfigMap modifié | **0.7 → 0.9** après ~1 min, **même pod** | **inchangée** (Information) | — |
+| `kubectl rollout restart` (nouveau pod) | 0.9 | **Debug** | **les 2 lignes de l'ancien pod sont toujours là** |
+
+### Pièges rencontrés
+
+- Le Secret doit exister **avant** `kubectl apply`, sinon le pod reste en `CreateContainerConfigError`.
+- Image .NET **non-root** + disque Azure : sans `securityContext.fsGroup`, l'écriture dans `/app/data` est refusée.
+- Monter un ConfigMap avec **`subPath`** désactive la mise à jour automatique du fichier.
+- Disque **ReadWriteOnce** : un seul nœud à la fois → `replicas: 1` (plusieurs pods sur des nœuds différents = Azure Files, `ReadWriteMany`).
+- Requête de quota : filtrer sur le **nom affiché** (`contains(name.localizedValue, \`Dalsv7\`)`), le nom interne deviné était faux.
+- Tailles de la famille : D2, D4, D8, D16… (**pas de D3**) ; 2 Go de mémoire par vCPU.
+
+### Coûts
+
+- Prix vérifiés avant la séance : nœud `Standard_D2als_v7` 0,086 €/h, IP publique 0,0046 €/h, disque SSD Standard E1 (PVC) 0,30 €/**mois**, plan de contrôle Free 0 €.
+- Cluster ≈ 1 h → **≈ 0,10 €**, supprimé le soir même (AcrPull de l'identité kubelet retiré avant le groupe).
 
 ---
 
